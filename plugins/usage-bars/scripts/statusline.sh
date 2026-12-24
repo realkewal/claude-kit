@@ -132,6 +132,8 @@ C_RESET="$ESC[0m"
 SPACER=$'\xe2\xa0\x80'
 
 # ---------------------------------------------------------------- payload ---
+# The context percentage is worked out from the token counts: since Claude Code
+# 2.1.336 used_percentage is relative to the auto-compact window, not the full one.
 # One jq invocation for the whole payload. Unit separator as the delimiter
 # because tab is an IFS-whitespace character, which would collapse empty fields.
 # Control characters are stripped from every field so none reach the terminal,
@@ -139,7 +141,7 @@ SPACER=$'\xe2\xa0\x80'
 US=$'\037'
 IFS="$US" read -r model cwd effort thinking fast style \
   five_pct five_reset week_pct week_reset \
-  ctx_pct ctx_used ctx_size cost_usd lines_add lines_rem <<EOF
+  ctx_pct ctx_used ctx_size ctx_compact cost_usd lines_add lines_rem <<EOF
 $(printf '%s' "$input" | jq -r '[
   (.model.display_name // "Claude"),
   (.workspace.current_dir // ""),
@@ -151,9 +153,16 @@ $(printf '%s' "$input" | jq -r '[
   (.rate_limits.five_hour.resets_at // ""),
   (.rate_limits.seven_day.used_percentage // ""),
   (.rate_limits.seven_day.resets_at // ""),
-  (.context_window.used_percentage // ""),
+  (.context_window | if .used_percentage and .total_input_tokens and (.context_window_size // 0) > 0
+    then (.total_input_tokens * 100 / .context_window_size | floor)
+    else .used_percentage // "" end),
   (.context_window.total_input_tokens // ""),
   (.context_window.context_window_size // ""),
+  (.context_window | if (.used_percentage // 0) >= 20 and .used_percentage < 100
+      and .total_input_tokens and (.context_window_size // 0) > 0
+    then (.total_input_tokens * 10000 / .used_percentage / .context_window_size | round
+      | if . > 0 and . < 95 then . else "" end)
+    else "" end),
   (.cost.total_cost_usd // ""),
   (.cost.total_lines_added // ""),
   (.cost.total_lines_removed // "")
@@ -364,8 +373,11 @@ if [ -n "$week_reset" ]; then
   week_note=${week_note# · }
 fi
 
-# Auto-compact threshold. Claude Code resolves an "auto" window internally and
-# does not report it, so the tick only appears when a threshold is configured.
+# Auto-compact threshold: a configured one wins. Otherwise ctx_compact is worked
+# back from used_percentage, which is relative to the auto-compact window.
+# ponytail: used_percentage may be rounded, so the estimate is marked "~", needs
+# 20% usage to be steady, and 95%+ counts as no early compaction. Read the window
+# straight from the payload if Claude Code ever reports it.
 compact_cell=-1
 ctx_note=""
 if [ -n "$ctx_used" ] && [ -n "$ctx_size" ]; then
@@ -379,11 +391,13 @@ if [ -n "$ctx_used" ] && [ -n "$ctx_size" ]; then
       "$HOME/.claude/settings.json" 2>/dev/null | grep -oE '[0-9]+$' | tail -1)
     [ -n "$win" ] && cpct=$((win * 100 / ctx_size))
   fi
+  approx=""
+  if [ -z "$cpct" ] && [ -n "$ctx_compact" ]; then cpct=$ctx_compact approx="~"; fi
   if [ -n "$cpct" ] && [ "$cpct" -gt 0 ] && [ "$cpct" -le 100 ]; then
     compact_cell=$((cpct * BAR_WIDTH / 100))
     [ "$compact_cell" -ge "$BAR_WIDTH" ] && compact_cell=$((BAR_WIDTH - 1))
     [ -n "$ctx_note" ] && ctx_note+=" · "
-    ctx_note+="compacts at ${cpct}%"
+    ctx_note+="compacts at ${approx}${cpct}%"
   fi
 fi
 

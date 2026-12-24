@@ -42,6 +42,25 @@ check "projection alone has no leading separator" "$week" "16%  on pace for 33%"
 # SHOW_PACE=0 turns off both projections.
 check "SHOW_PACE=0 hides all projections" "$(render 9 16260 16 313200 SHOW_PACE=0)" "on pace" 0
 
+# Claude Code 2.1.336+ reports used_percentage against the auto-compact window.
+# The bar shows tokens out of the full window, so 313k of 1.0M must read 31%.
+context() { # context_window JSON -> the Context row, colours stripped
+  printf '{"workspace":{"current_dir":"/"},"context_window":%s}' "$1" \
+    | env CLAUDE_STATUSLINE_CONF="$conf" SHOW_GIT=0 bash "$dir/statusline.sh" \
+    | sed $'s/\033\\[[0-9;]*m//g' | grep '^Context'
+}
+out=$(context '{"used_percentage":78,"total_input_tokens":313000,"context_window_size":1000000}')
+check "context percentage matches its token counts" "$out" "31%  313k / 1.0M" 1
+check "compact point is worked out from used_percentage" "$out" "compacts at ~40%" 1
+check "compact tick is drawn" "$out" "██████░░┊░░░░░░░░░░░" 1
+check "no compact point when the percentage covers the full window" \
+  "$(context '{"used_percentage":31,"total_input_tokens":313000,"context_window_size":1000000}')" "compacts" 0
+check "no compact point while usage is too low to estimate it" \
+  "$(context '{"used_percentage":5,"total_input_tokens":20000,"context_window_size":1000000}')" "compacts" 0
+check "context percentage falls back without token counts" "$(context '{"used_percentage":42}')" "42%" 1
+check "context row stays hidden before the first response" \
+  "$(context '{"used_percentage":null,"total_input_tokens":0,"context_window_size":1000000}')" "Context" 0
+
 # A repo with a planted .git/config must not get its commands run on render.
 # The edit lands in the same second as the commit, so diff-index sees it as
 # racily clean and would read it through the filter if one were left active.
