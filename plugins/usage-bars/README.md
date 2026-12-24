@@ -165,16 +165,17 @@ for that long.
 `BAR_MARK` on the context bar shows where auto-compaction fires, so the tail of the
 bar does not imply headroom you do not have.
 
-Claude Code resolves its "auto" compact window internally and does not report it in
-the status line payload or write it to any readable config, so **no tick is drawn by
-default**. It appears once a threshold is actually known, from any of:
+The threshold comes from the first of these that is set:
 
 1. `COMPACT_PCT` in the config
 2. the `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` environment variable
-3. `autoCompactWindow` in `~/.claude/settings.json`, which `/config` sets
+3. `autoCompactWindow` in `~/.claude/settings.json`, when it is a number
 
-Guessing a default here would have been wrong more often than right, so it stays off
-until one of those says otherwise.
+With none of them set, it is estimated and shown as `compacts at ~40%`. Claude Code
+2.1.336 and later report usage relative to the auto-compact window, so comparing that
+with the token counts gives the point. The estimate appears once you are 20% of the
+way to compaction, and is left out when compaction is off or would only happen at the
+very end of the window. Older versions of Claude Code show no estimate.
 
 ## Git and security
 

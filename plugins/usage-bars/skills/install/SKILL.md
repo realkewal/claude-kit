@@ -43,10 +43,9 @@ Tell the user:
 - Everything is configurable in `~/.claude/statusline.conf`: bar width, which
   bars and segments show, thresholds, glyphs, labels, and colours. Changes apply
   on the next render, with no restart.
-- The auto-compact tick on the context bar stays hidden unless a threshold is
-  actually known, because Claude Code resolves its "auto" compact window
-  internally and does not report it. Setting a window via `/config` makes the
-  tick appear.
+- The auto-compact tick on the context bar is estimated on Claude Code 2.1.336 and
+  later, and appears once usage is 20% of the way to compaction. Setting
+  `COMPACT_PCT` in the config replaces the estimate with a fixed point.
 
 Do not edit the installed `~/.claude/statusline.sh` directly to customise it. Any
 reinstall overwrites it. Use the config file.
