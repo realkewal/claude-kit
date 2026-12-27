@@ -177,6 +177,9 @@ with the token counts gives the point. The estimate appears once you are 20% of 
 way to compaction, and is left out when compaction is off or would only happen at the
 very end of the window. Older versions of Claude Code show no estimate.
 
+On those newer versions the context bar's colour and `!` cue also follow how close you
+are to compaction, so it can turn red while its percentage is still low.
+
 ## Git and security
 
 By default the status line never runs `git`. The branch name is read straight from

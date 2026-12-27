@@ -134,6 +134,8 @@ SPACER=$'\xe2\xa0\x80'
 # ---------------------------------------------------------------- payload ---
 # The context percentage is worked out from the token counts: since Claude Code
 # 2.1.336 used_percentage is relative to the auto-compact window, not the full one.
+# It still picks the colour and cue, so the bar warns before an early compaction.
+# Tokens come from current_usage, as total_input_tokens was cumulative before 2.1.132.
 # One jq invocation for the whole payload. Unit separator as the delimiter
 # because tab is an IFS-whitespace character, which would collapse empty fields.
 # Control characters are stripped from every field so none reach the terminal,
@@ -141,8 +143,11 @@ SPACER=$'\xe2\xa0\x80'
 US=$'\037'
 IFS="$US" read -r model cwd effort thinking fast style \
   five_pct five_reset week_pct week_reset \
-  ctx_pct ctx_used ctx_size ctx_compact cost_usd lines_add lines_rem <<EOF
-$(printf '%s' "$input" | jq -r '[
+  ctx_pct ctx_used ctx_level ctx_size ctx_compact cost_usd lines_add lines_rem <<EOF
+$(printf '%s' "$input" | jq -r '(.context_window | if .current_usage
+    then .current_usage | (.input_tokens // 0) + (.cache_creation_input_tokens // 0)
+      + (.cache_read_input_tokens // 0)
+    else .total_input_tokens end) as $tokens | [
   (.model.display_name // "Claude"),
   (.workspace.current_dir // ""),
   (.effort.level // ""),
@@ -153,14 +158,15 @@ $(printf '%s' "$input" | jq -r '[
   (.rate_limits.five_hour.resets_at // ""),
   (.rate_limits.seven_day.used_percentage // ""),
   (.rate_limits.seven_day.resets_at // ""),
-  (.context_window | if .used_percentage and .total_input_tokens and (.context_window_size // 0) > 0
-    then (.total_input_tokens * 100 / .context_window_size | floor)
+  (.context_window | if .used_percentage and $tokens and (.context_window_size // 0) > 0
+    then ($tokens * 100 / .context_window_size | floor)
     else .used_percentage // "" end),
-  (.context_window.total_input_tokens // ""),
+  ($tokens // ""),
+  (.context_window.used_percentage // ""),
   (.context_window.context_window_size // ""),
   (.context_window | if (.used_percentage // 0) >= 20 and .used_percentage < 100
-      and .total_input_tokens and (.context_window_size // 0) > 0
-    then (.total_input_tokens * 10000 / .used_percentage / .context_window_size | round
+      and $tokens and (.context_window_size // 0) > 0
+    then ($tokens * 10000 / .used_percentage / .context_window_size | round
       | if . > 0 and . < 95 then . else "" end)
     else "" end),
   (.cost.total_cost_usd // ""),
@@ -183,8 +189,8 @@ level_colour() {
 
 # Bar with an optional threshold tick. $2 is the marker cell index, or -1.
 make_bar() {
-  local pct=$1 mcell=$2 filled i out fill_colour
-  fill_colour=$(level_colour "$pct")
+  local pct=$1 mcell=$2 level=$3 filled i out fill_colour
+  fill_colour=$(level_colour "$level")
   filled=$(((pct * BAR_WIDTH + 50) / 100))
   out="$fill_colour"
   for ((i = 0; i < BAR_WIDTH; i++)); do
@@ -225,21 +231,22 @@ on_pace() {
   printf ' · on pace for %d%%' "$projected"
 }
 
-# label, percentage, note, marker-cell -> one spaced bar row
+# label, percentage, note, marker-cell, alarm level (default: percentage) -> one bar row
 bar_row() {
-  local label=$1 pct=$2 note=$3 mcell=${4:--1} cue colour lead
+  local label=$1 pct=$2 note=$3 mcell=${4:--1} level=${5:-$2} cue colour lead
   [ -z "$pct" ] && return
   pct=${pct%.*}
   [ "$pct" -lt 0 ] && pct=0
   [ "$pct" -gt 100 ] && pct=100
-  colour=$(level_colour "$pct")
+  level=${level%.*}
+  colour=$(level_colour "$level")
   # Shape cue so the alarm is not carried by colour alone.
-  if [ "$pct" -ge "$DANGER_PCT" ]; then cue="$DANGER_CUE"
+  if [ "$level" -ge "$DANGER_PCT" ]; then cue="$DANGER_CUE"
   else printf -v cue '%*s' "${#DANGER_CUE}" ""; fi
   if [ "$SHOW_SPACERS" = "1" ]; then lead=$'\n'"$SPACER"$'\n'; else lead=$'\n'; fi
   printf '%s%s%-*s%s %s %s%s%3d%%%s' \
     "$lead" "$C_TEXT" "$LABEL_WIDTH" "$label" "$C_RESET" \
-    "$(make_bar "$pct" "$mcell")" "$colour" "$cue" "$pct" "$C_RESET"
+    "$(make_bar "$pct" "$mcell" "$level")" "$colour" "$cue" "$pct" "$C_RESET"
   [ -n "$note" ] && printf '  %s%s%s' "$C_TEXT" "$note" "$C_RESET"
 }
 
@@ -403,6 +410,6 @@ fi
 
 [ "$SHOW_SESSION" = "1" ] && bar_row "$LABEL_SESSION" "$five_pct" "$five_note"
 [ "$SHOW_WEEK" = "1" ]    && bar_row "$LABEL_WEEK"    "$week_pct" "$week_note"
-[ "$SHOW_CONTEXT" = "1" ] && bar_row "$LABEL_CONTEXT" "$ctx_pct"  "$ctx_note" "$compact_cell"
+[ "$SHOW_CONTEXT" = "1" ] && bar_row "$LABEL_CONTEXT" "$ctx_pct"  "$ctx_note" "$compact_cell" "$ctx_level"
 
 exit 0

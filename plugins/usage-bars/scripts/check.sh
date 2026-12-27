@@ -57,6 +57,13 @@ check "no compact point when the percentage covers the full window" \
   "$(context '{"used_percentage":31,"total_input_tokens":313000,"context_window_size":1000000}')" "compacts" 0
 check "no compact point while usage is too low to estimate it" \
   "$(context '{"used_percentage":5,"total_input_tokens":20000,"context_window_size":1000000}')" "compacts" 0
+check "context bar warns as an early compaction nears" \
+  "$(context '{"used_percentage":95,"total_input_tokens":380000,"context_window_size":1000000}')" "!  38%" 1
+# Before 2.1.132 total_input_tokens was a session total, so current_usage wins.
+out=$(context '{"used_percentage":30,"total_input_tokens":20000,"context_window_size":200000,
+  "current_usage":{"input_tokens":1000,"cache_creation_input_tokens":9000,"cache_read_input_tokens":50000}}')
+check "cumulative session totals are ignored" "$out" "30%  60k / 200k" 1
+check "cumulative session totals give no compact point" "$out" "compacts" 0
 check "context percentage falls back without token counts" "$(context '{"used_percentage":42}')" "42%" 1
 check "context row stays hidden before the first response" \
   "$(context '{"used_percentage":null,"total_input_tokens":0,"context_window_size":1000000}')" "Context" 0
